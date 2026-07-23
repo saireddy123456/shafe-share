@@ -136,6 +136,32 @@
             color: var(--success);
             font-weight: 600;
         }
+
+        #unmute-overlay {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.7);
+            z-index: 100;
+            justify-content: center;
+            align-items: center;
+        }
+
+        #unmute-overlay button {
+            padding: 1.5rem 3rem;
+            font-size: 1.4rem;
+            border: none;
+            border-radius: 12px;
+            background: var(--primary);
+            color: white;
+            cursor: pointer;
+            transition: transform 0.15s;
+        }
+
+        #unmute-overlay button:hover {
+            transform: scale(1.05);
+            background: var(--primary-hover);
+        }
     </style>
 </head>
 <body>
@@ -161,7 +187,11 @@
     </div>
 
     <div id="video-container">
-        <video id="remote-video" autoplay playsinline muted controls></video>
+        <video id="remote-video" autoplay playsinline controls></video>
+    </div>
+
+    <div id="unmute-overlay">
+        <button id="unmute-btn">🔊 Click to Enable Audio</button>
     </div>
 
     <script>
@@ -230,13 +260,27 @@
                     ]
                 });
 
-                // Handle incoming tracks
+                // Handle incoming tracks (video + audio)
+                let mediaStream = null;
                 peerConnection.ontrack = (event) => {
-                    console.log("Received remote track:", event.track.kind, event.streams);
-                    let stream = (event.streams && event.streams[0]) ? event.streams[0] : new MediaStream([event.track]);
-                    remoteVideo.srcObject = stream;
-                    remoteVideo.play().catch(e => console.warn("Auto-play error:", e));
-                    
+                    console.log("Received remote track:", event.track.kind);
+                    if (!mediaStream) {
+                        mediaStream = new MediaStream();
+                        remoteVideo.srcObject = mediaStream;
+                    }
+                    mediaStream.addTrack(event.track);
+
+                    // Auto-play (may be muted by browser policy)
+                    remoteVideo.play().catch(e => {
+                        console.warn("Auto-play blocked, showing unmute overlay", e);
+                        document.getElementById('unmute-overlay').style.display = 'flex';
+                    });
+
+                    remoteVideo.onpause = () => {
+                        console.log("Playback paused, auto-resuming...");
+                        remoteVideo.play().catch(e => console.warn("Resume error:", e));
+                    };
+
                     setupContainer.style.display = 'none';
                     videoContainer.style.display = 'block';
                 };
@@ -338,6 +382,13 @@
             setTimeout(() => {
                 copyBtn.textContent = originalText;
             }, 2000);
+        });
+
+        // Unmute overlay — satisfies browser autoplay policy
+        document.getElementById('unmute-btn').addEventListener('click', () => {
+            remoteVideo.muted = false;
+            remoteVideo.play().catch(e => console.warn("Play error:", e));
+            document.getElementById('unmute-overlay').style.display = 'none';
         });
     </script>
 </body>
