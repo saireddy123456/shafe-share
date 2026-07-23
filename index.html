@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Share-safe Viewer</title>
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            --panel-bg: rgba(30, 41, 59, 0.7);
+            --text-color: #f8fafc;
+            --primary: #3b82f6;
+            --primary-hover: #2563eb;
+            --border: #334155;
+            --success: #10b981;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            margin: 0;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+        }
+
+        header {
+            width: 100%;
+            padding: 1rem 0;
+            text-align: center;
+            background: var(--panel-bg);
+            border-bottom: 1px solid var(--border);
+            backdrop-filter: blur(10px);
+        }
+
+        h1 {
+            margin: 0;
+            font-size: 1.5rem;
+            font-weight: 600;
+        }
+
+        .container {
+            max-width: 800px;
+            width: 90%;
+            margin: 2rem auto;
+            display: flex;
+            flex-direction: column;
+            gap: 2rem;
+        }
+
+        .panel {
+            background: var(--panel-bg);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 1.5rem;
+            backdrop-filter: blur(10px);
+        }
+
+        h2 {
+            margin-top: 0;
+            font-size: 1.2rem;
+            margin-bottom: 1rem;
+        }
+
+        textarea {
+            width: 100%;
+            height: 100px;
+            background: #1e293b;
+            color: #e2e8f0;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 0.75rem;
+            font-family: monospace;
+            font-size: 0.9rem;
+            resize: vertical;
+            box-sizing: border-box;
+            margin-bottom: 1rem;
+        }
+
+        textarea:focus {
+            outline: none;
+            border-color: var(--primary);
+        }
+
+        button {
+            background: var(--primary);
+            color: white;
+            border: none;
+            padding: 0.75rem 1.5rem;
+            border-radius: 6px;
+            font-size: 1rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: background 0.2s;
+            width: 100%;
+        }
+
+        button:hover {
+            background: var(--primary-hover);
+        }
+
+        button:disabled {
+            background: var(--border);
+            cursor: not-allowed;
+            color: #94a3b8;
+        }
+
+        #video-container {
+            display: none;
+            width: 100%;
+            max-width: 1200px;
+            margin: 0 auto;
+            background: #000;
+            border-radius: 8px;
+            overflow: hidden;
+            border: 1px solid var(--border);
+        }
+
+        video {
+            width: 100%;
+            height: auto;
+            display: block;
+        }
+
+        .status {
+            text-align: center;
+            font-size: 0.9rem;
+            color: #94a3b8;
+            margin-top: 1rem;
+        }
+
+        .success {
+            color: var(--success);
+            font-weight: 600;
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>🔒 Share-safe Viewer</h1>
+    </header>
+
+    <div class="container" id="setup-container">
+        <div class="panel">
+            <h2>Step 1: Paste Host's Offer Token</h2>
+            <textarea id="offer-input" placeholder="Paste the offer token from the Share-safe application here..."></textarea>
+            <button id="generate-btn">Generate Answer</button>
+        </div>
+
+        <div class="panel" id="answer-panel" style="display: none; border-color: var(--primary);">
+            <h2>Step 2: Copy Answer Token</h2>
+            <p style="font-size: 0.9rem; margin-top: 0; color: #cbd5e1;">Copy this token and paste it back into the Share-safe application to complete the connection.</p>
+            <textarea id="answer-output" readonly></textarea>
+            <button id="copy-btn">📋 Copy to Clipboard</button>
+        </div>
+        
+        <div id="status-msg" class="status">Waiting for offer...</div>
+    </div>
+
+    <div id="video-container">
+        <video id="remote-video" autoplay playsinline muted controls></video>
+    </div>
+
+    <script>
+        const offerInput = document.getElementById('offer-input');
+        const generateBtn = document.getElementById('generate-btn');
+        const answerPanel = document.getElementById('answer-panel');
+        const answerOutput = document.getElementById('answer-output');
+        const copyBtn = document.getElementById('copy-btn');
+        const setupContainer = document.getElementById('setup-container');
+        const videoContainer = document.getElementById('video-container');
+        const remoteVideo = document.getElementById('remote-video');
+        const statusMsg = document.getElementById('status-msg');
+
+        let peerConnection = null;
+
+        generateBtn.addEventListener('click', async () => {
+            const offerB64 = offerInput.value.trim();
+            if (!offerB64) {
+                alert("Please paste the offer token first.");
+                return;
+            }
+
+            generateBtn.disabled = true;
+            generateBtn.textContent = "Generating...";
+            statusMsg.textContent = "Setting up WebRTC connection...";
+
+            try {
+                // Decode token
+                const offerJson = atob(offerB64);
+                const offerToken = JSON.parse(offerJson);
+
+                // Initialize WebRTC
+                peerConnection = new RTCPeerConnection({
+                    iceServers: [
+                        { urls: "stun:stun.l.google.com:19302" },
+                        { urls: "stun:stun1.l.google.com:19302" }
+                    ]
+                });
+
+                // Handle incoming tracks
+                peerConnection.ontrack = (event) => {
+                    console.log("Received remote track:", event.track.kind, event.streams);
+                    let stream = (event.streams && event.streams[0]) ? event.streams[0] : new MediaStream([event.track]);
+                    remoteVideo.srcObject = stream;
+                    remoteVideo.play().catch(e => console.warn("Auto-play error:", e));
+                    
+                    setupContainer.style.display = 'none';
+                    videoContainer.style.display = 'block';
+                };
+
+                peerConnection.oniceconnectionstatechange = () => {
+                    console.log("ICE Connection State:", peerConnection.iceConnectionState);
+                    if (peerConnection.iceConnectionState === 'connected' || 
+                        peerConnection.iceConnectionState === 'completed') {
+                        statusMsg.innerHTML = '<span class="success">Connected!</span> Waiting for video stream...';
+                    } else if (peerConnection.iceConnectionState === 'disconnected' || 
+                               peerConnection.iceConnectionState === 'failed') {
+                        statusMsg.textContent = "Connection lost. Please refresh and try again.";
+                        setupContainer.style.display = 'flex';
+                    }
+                };
+
+                // Create a promise to wait for ICE gathering to complete
+                const iceGatheringPromise = new Promise((resolve) => {
+                    if (peerConnection.iceGatheringState === 'complete') {
+                        resolve();
+                    } else {
+                        const checkState = () => {
+                            if (peerConnection.iceGatheringState === 'complete') {
+                                peerConnection.removeEventListener('icegatheringstatechange', checkState);
+                                resolve();
+                            }
+                        };
+                        peerConnection.addEventListener('icegatheringstatechange', checkState);
+                        // Also resolve after a timeout so we don't hang forever
+                        setTimeout(resolve, 3000);
+                    }
+                });
+
+                // Process the offer
+                const remoteDesc = new RTCSessionDescription({
+                    type: offerToken.sdp_type,
+                    sdp: offerToken.sdp
+                });
+                await peerConnection.setRemoteDescription(remoteDesc);
+
+                // Create answer
+                const answer = await peerConnection.createAnswer();
+                await peerConnection.setLocalDescription(answer);
+
+                // Wait for ICE candidates to be gathered into the local description
+                statusMsg.textContent = "Gathering network routes...";
+                await iceGatheringPromise;
+
+                // Create answer token
+                const answerToken = {
+                    sdp: peerConnection.localDescription.sdp,
+                    sdp_type: peerConnection.localDescription.type
+                };
+
+                // Encode to Base64
+                const answerJson = JSON.stringify(answerToken);
+                const answerB64 = btoa(answerJson);
+
+                // Display it
+                answerOutput.value = answerB64;
+                answerPanel.style.display = 'block';
+                statusMsg.textContent = "Answer generated. Complete the connection in the host app.";
+                
+                generateBtn.textContent = "Generated";
+            } catch (err) {
+                console.error("Setup error:", err);
+                statusMsg.textContent = "Error: " + err.message;
+                generateBtn.disabled = false;
+                generateBtn.textContent = "Generate Answer";
+                alert("Failed to process offer: " + err.message);
+            }
+        });
+
+        answerOutput.addEventListener('click', () => {
+            answerOutput.select();
+        });
+
+        copyBtn.addEventListener('click', async () => {
+            answerOutput.select();
+            let copied = false;
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                try {
+                    await navigator.clipboard.writeText(answerOutput.value);
+                    copied = true;
+                } catch (err) {
+                    console.warn("navigator.clipboard failed, falling back", err);
+                }
+            }
+            if (!copied) {
+                try {
+                    copied = document.execCommand('copy');
+                } catch (err) {
+                    console.error("execCommand copy failed", err);
+                }
+            }
+
+            const originalText = copyBtn.textContent;
+            copyBtn.textContent = copied ? "✅ Copied!" : "⚠ Select & Ctrl+C";
+            setTimeout(() => {
+                copyBtn.textContent = originalText;
+            }, 2000);
+        });
+    </script>
+</body>
+</html>
