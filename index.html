@@ -177,6 +177,35 @@
 
         let peerConnection = null;
 
+        async function compressGzip(str) {
+            const stream = new Blob([str]).stream().pipeThrough(new CompressionStream('gzip'));
+            const response = new Response(stream);
+            const buffer = await response.arrayBuffer();
+            const bytes = new Uint8Array(buffer);
+            let binary = '';
+            for (let i = 0; i < bytes.byteLength; i++) {
+                binary += String.fromCharCode(bytes[i]);
+            }
+            return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+        }
+
+        async function decompressGzip(base64Str) {
+            let b64 = base64Str.trim().replace(/-/g, '+').replace(/_/g, '/');
+            while (b64.length % 4) b64 += '=';
+            const binary = atob(b64);
+            const bytes = new Uint8Array(binary.length);
+            for (let i = 0; i < binary.length; i++) {
+                bytes[i] = binary.charCodeAt(i);
+            }
+            if (bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) {
+                const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+                const response = new Response(stream);
+                return await response.text();
+            } else {
+                return new TextDecoder().decode(bytes);
+            }
+        }
+
         generateBtn.addEventListener('click', async () => {
             const offerB64 = offerInput.value.trim();
             if (!offerB64) {
@@ -189,8 +218,8 @@
             statusMsg.textContent = "Setting up WebRTC connection...";
 
             try {
-                // Decode token
-                const offerJson = atob(offerB64);
+                // Decode token (supports both gzip compressed & legacy raw Base64)
+                const offerJson = await decompressGzip(offerB64);
                 const offerToken = JSON.parse(offerJson);
 
                 // Initialize WebRTC
@@ -262,9 +291,9 @@
                     sdp_type: peerConnection.localDescription.type
                 };
 
-                // Encode to Base64
+                // Encode to Compressed Base64
                 const answerJson = JSON.stringify(answerToken);
-                const answerB64 = btoa(answerJson);
+                const answerB64 = await compressGzip(answerJson);
 
                 // Display it
                 answerOutput.value = answerB64;
